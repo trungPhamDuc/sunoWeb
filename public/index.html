@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SunoFlow Studio — Biến âm FFmpeg, Mã hoá lời & Đẩy bài lên Suno</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">SunoFlow <span class="badge-unlimited">UNLIMITED</span></div>
+          <div class="brand-sub">FFmpeg DSP + Mã hoá lời + Đẩy lên tài khoản Suno cá nhân</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist">
+        <button class="nav-tab active" data-tab="workspace" role="tab">Đẩy bài lên Suno</button>
+        <button class="nav-tab" data-tab="lyrics" role="tab">Mã hoá lời</button>
+        <button class="nav-tab" data-tab="studio" role="tab">Cắt • Ghép • Tách</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="themeToggleBtn" class="btn btn-ghost btn-icon" title="Đổi giao diện Sáng / Tối">◐</button>
+        <button id="openSunoModalBtn" class="suno-status-pill">
+          <span class="status-dot" id="sunoStatusDot"></span>
+          <span id="sunoStatusLabel">Kết nối Suno</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- TAB 1: WORKSPACE ĐẨY BÀI -->
+    <main class="main-content">
+      <section id="tab-workspace" class="tab-panel active">
+        <div class="workspace-grid">
+          <!-- Cột trái: Upload + Chọn kiểu xử lý + Danh sách hàng đợi -->
+          <div class="panel-col">
+            <!-- Dropzone -->
+            <div id="dropzone" class="card dropzone">
+              <input id="fileInput" type="file" multiple accept=".mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.wma" hidden />
+              <div class="dropzone-icon">⬆</div>
+              <div class="dropzone-title">Kéo thả hoặc chọn nhiều file nhạc cùng lúc</div>
+              <div class="dropzone-hint">Hỗ trợ MP3, WAV, FLAC, M4A, AAC, OGG, OPUS, WMA • Không giới hạn credit hay thời lượng</div>
+              <button id="browseFilesBtn" class="btn btn-primary" type="button">Chọn file từ máy</button>
+            </div>
+
+            <!-- 4 kiểu xử lý + Tuỳ chỉnh -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Kiểu xử lý âm thanh (Biến âm FFmpeg)</h2>
+                  <p class="card-desc">Chọn mức độ can thiệp để giữ nhạc tính hoặc né trùng bản quyền Suno</p>
+                </div>
+                <label class="toggle-inline">
+                  <input type="checkbox" id="autoFallbackToggle" checked />
+                  <span>Tự nâng mức biến âm nếu Suno báo trùng bản quyền</span>
+                </label>
+              </div>
+
+              <div id="presetGrid" class="preset-grid"></div>
+
+              <!-- Custom DSP Panel -->
+              <div id="customDspPanel" class="custom-dsp hidden">
+                <div class="dsp-grid">
+                  <label class="field">
+                    <span>Dịch cao độ (Semitones): <strong id="valPitch">0.35</strong></span>
+                    <input id="dspPitch" type="range" min="-6" max="6" step="0.05" value="0.35" />
+                  </label>
+                  <label class="field">
+                    <span>Tốc độ (Tempo): <strong id="valTempo">1.000x</strong></span>
+                    <input id="dspTempo" type="range" min="0.85" max="1.15" step="0.002" value="1.000" />
+                  </label>
+                  <label class="field">
+                    <span>Highpass EQ (Hz): <strong id="valHighpass">35 Hz</strong></span>
+                    <input id="dspHighpass" type="range" min="0" max="250" step="5" value="35" />
+                  </label>
+                  <label class="field">
+                    <span>Lowpass EQ (Hz): <strong id="valLowpass">17500 Hz</strong></span>
+                    <input id="dspLowpass" type="range" min="8000" max="21000" step="100" value="17500" />
+                  </label>
+                  <label class="field">
+                    <span>Stereo Width: <strong id="valStereo">1.05</strong></span>
+                    <input id="dspStereo" type="range" min="0.6" max="1.8" step="0.05" value="1.05" />
+                  </label>
+                  <label class="field">
+                    <span>Bitrate MP3</span>
+                    <select id="dspBitrate" class="input">
+                      <option value="192k" selected>192 kbps (Chuẩn Suno)</option>
+                      <option value="256k">256 kbps</option>
+                      <option value="320k">320 kbps (Cao nhất)</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="dsp-flags">
+                  <label class="toggle-inline">
+                    <input type="checkbox" id="dspFormant" checked />
+                    <span>Giữ âm sắc giọng (Formant Preserve)</span>
+                  </label>
+                  <label class="toggle-inline">
+                    <input type="checkbox" id="dspLoudnorm" />
+                    <span>Chuẩn hoá âm lượng (-14 LUFS)</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Danh sách hàng đợi -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Hàng đợi bài hát (<span id="trackCount">0</span>)</h2>
+                  <p class="card-desc">Bấm vào từng bài để nghe thử A/B, chỉnh lời hoặc đẩy lên Suno</p>
+                </div>
+                <div class="btn-group">
+                  <button id="processAllBtn" class="btn btn-secondary" type="button">Biến âm tất cả</button>
+                  <button id="pushAllBtn" class="btn btn-accent" type="button">Đẩy tất cả lên Suno</button>
+                  <button id="copyTsvBtn" class="btn btn-ghost" type="button" title="Copy dạng bảng dán vào Google Sheets">Copy Sheet</button>
+                  <button id="exportCsvBtn" class="btn btn-ghost" type="button">Xuất CSV</button>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table class="track-table">
+                  <thead>
+                    <tr>
+                      <th>Bài hát</th>
+                      <th>Thời lượng (Gốc → Mới)</th>
+                      <th>Kiểu xử lý</th>
+                      <th>Trạng thái Suno</th>
+                      <th>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="trackTableBody">
+                    <tr class="empty-row">
+                      <td colspan="5">Chưa có bài hát nào. Kéo thả file MP3/WAV ở trên để bắt đầu.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Cột phải: Inspector + Trình phát A/B + Kết quả Suno -->
+          <aside class="inspector-col">
+            <div id="inspectorEmpty" class="card inspector-empty">
+              <div class="empty-icon">🎛️</div>
+              <h3>Chọn một bài hát</h3>
+              <p>Nghe so sánh trực tiếp giữa bản gốc và bản đã biến âm, xem phổ tần số và đẩy thẳng lên Suno.</p>
+            </div>
+
+            <div id="inspectorContent" class="card inspector-card hidden">
+              <div class="card-header">
+                <div>
+                  <span class="pill" id="inspStatusPill">Đã tải lên</span>
+                  <h2 class="card-title" id="inspHeading">Chi tiết bài hát</h2>
+                </div>
+                <button id="deleteTrackBtn" class="btn btn-danger-ghost btn-sm" type="button">Xoá bài</button>
+              </div>
+
+              <div class="form-stack">
+                <label class="field">
+                  <span>Tên bài hát trên Suno</span>
+                  <input id="inspTitle" class="input" type="text" placeholder="Nhập tên bài hát..." />
+                </label>
+
+                <label class="field">
+                  <span>Style / Tags cho Suno</span>
+                  <input id="inspTags" class="input" type="text" placeholder="vd: acoustic guitar, female vocal, vietnamese ballad" />
+                </label>
+
+                <div class="row-2">
+                  <label class="field">
+                    <span>Hành động đẩy Suno</span>
+                    <select id="inspPushAction" class="input">
+                      <option value="upload_cover">Upload + Tạo Cover</option>
+                      <option value="upload_only">Chỉ Upload Audio vào thư viện</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Model Suno</span>
+                    <select id="inspModelVersion" class="input">
+                      <option value="chirp-v4">v4 (chirp-v4)</option>
+                      <option value="chirp-v4-5">v4.5 (chirp-v4-5)</option>
+                      <option value="chirp-v3-5">v3.5 (chirp-v3-5)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <label class="field">
+                  <div class="field-top">
+                    <span>Lời bài hát (tuỳ chọn cho Cover)</span>
+                    <button id="quickEncodeLyricsBtn" class="btn btn-ghost btn-xs" type="button">Mã hoá lời nhanh</button>
+                  </div>
+                  <textarea id="inspLyrics" class="input textarea" rows="4" placeholder="Dán lời bài hát hoặc để trống nếu chỉ up nhạc..."></textarea>
+                  <span class="hint-mono" id="inspLyricsCounter">0 ký tự</span>
+                </label>
+
+                <div class="btn-group">
+                  <button id="saveMetaBtn" class="btn btn-ghost" type="button">Lưu thông tin</button>
+                  <button id="processOneBtn" class="btn btn-secondary" type="button">Chạy biến âm</button>
+                  <button id="pushOneBtn" class="btn btn-accent" type="button">Đẩy lên Suno</button>
+                </div>
+              </div>
+
+              <!-- Trình phát so sánh A/B + Spectrum -->
+              <div class="ab-box">
+                <div class="ab-header">
+                  <span>Nghe so sánh A/B & Phổ tần số</span>
+                  <div class="ab-switch">
+                    <button id="playOriginalBtn" class="btn btn-xs btn-ghost active" type="button">A: Bản gốc</button>
+                    <button id="playProcessedBtn" class="btn btn-xs btn-ghost" type="button" disabled>B: Đã biến âm</button>
+                  </div>
+                </div>
+                <canvas id="spectrumCanvas" width="380" height="72"></canvas>
+                <audio id="abAudio" controls preload="metadata"></audio>
+                <div id="dspMetaInfo" class="meta-grid"></div>
+                <div id="downloadProcessedWrap" class="hidden">
+                  <a id="downloadProcessedLink" class="btn btn-primary btn-full" download>⬇ Tải file đã biến âm (.mp3)</a>
+                </div>
+              </div>
+
+              <!-- Kết quả Suno -->
+              <div id="sunoResultBox" class="suno-result hidden"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- TAB 2: MÃ HOÁ LỜI -->
+      <section id="tab-lyrics" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Mã hoá lời bài hát (Chống lọc bản quyền lời Suno)</h2>
+              <p class="card-desc">Giữ nguyên chữ, dấu tiếng Việt và ngắt dòng; chèn ký tự ẩn hoặc ký tự đồng hình để thay đổi chữ ký chuỗi.</p>
+            </div>
+          </div>
+
+          <div class="lyrics-controls">
+            <label class="field">
+              <span>Chế độ mã hoá</span>
+              <select id="cipherModel" class="input">
+                <option value="model1">Model 1 — Ký tự ẩn (Zero-Width Unicode)</option>
+                <option value="model2">Model 2 — Ký tự ẩn + Đồng hình (Hybrid Homoglyph)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Mật độ chèn</span>
+              <select id="cipherDensity" class="input">
+                <option value="low">Nhẹ (ít ký tự tăng thêm)</option>
+                <option value="medium" selected>Vừa (cân bằng)</option>
+                <option value="high">Mạnh (tối đa trong từ)</option>
+              </select>
+            </label>
+            <label class="toggle-inline">
+              <input type="checkbox" id="cipherPreserveTags" checked />
+              <span>Giữ nguyên thẻ [Verse], [Chorus], [Bridge]...</span>
+            </label>
+          </div>
+
+          <div class="lyrics-split">
+            <div class="field">
+              <div class="field-top">
+                <span>Lời gốc</span>
+                <span class="hint-mono" id="lyricsOrigLen">0 ký tự</span>
+              </div>
+              <textarea id="lyricsInput" class="input textarea-lg" placeholder="Dán lời bài hát gốc vào đây..."></textarea>
+            </div>
+            <div class="field">
+              <div class="field-top">
+                <span>Lời sau khi mã hoá</span>
+                <span class="hint-mono" id="lyricsEncodedLen">0 ký tự</span>
+              </div>
+              <textarea id="lyricsOutput" class="input textarea-lg" readonly placeholder="Kết quả mã hoá sẽ hiện tại đây..."></textarea>
+            </div>
+          </div>
+
+          <div class="lyrics-footer">
+            <div id="lyricsDiffBadge" class="hint-mono">0 ký tự gốc → 0 ký tự sau khi mã hoá</div>
+            <div class="btn-group">
+              <button id="encodeLyricsBtn" class="btn btn-primary" type="button">Mã hoá lời</button>
+              <button id="cleanLyricsBtn" class="btn btn-ghost" type="button">Giải mã về gốc</button>
+              <button id="copyEncodedLyricsBtn" class="btn btn-secondary" type="button">Copy kết quả</button>
+              <button id="applyLyricsToTrackBtn" class="btn btn-accent" type="button">Gắn vào bài đang chọn</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: STUDIO CẮT / GHÉP / TÁCH -->
+      <section id="tab-studio" class="tab-panel">
+        <div class="studio-grid">
+          <!-- Cắt đoạn -->
+          <div class="card">
+            <h2 class="card-title">✂️ Cắt đoạn nhạc (Trim)</h2>
+            <p class="card-desc">Tạo track mới từ một đoạn cắt gọn (ví dụ đoạn điệp khúc 60–120s cho Suno).</p>
+            <div class="form-stack">
+              <label class="field">
+                <span>Chọn bài nguồn</span>
+                <select id="trimTrackSelect" class="input"></select>
+              </label>
+              <div class="row-2">
+                <label class="field">
+                  <span>Bắt đầu (giây)</span>
+                  <input id="trimStart" class="input" type="number" min="0" step="1" value="0" />
+                </label>
+                <label class="field">
+                  <span>Kết thúc (giây)</span>
+                  <input id="trimEnd" class="input" type="number" min="1" step="1" value="90" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Tên track mới</span>
+                <input id="trimTitle" class="input" type="text" placeholder="Để trống sẽ tự đặt tên" />
+              </label>
+              <button id="runTrimBtn" class="btn btn-primary" type="button">Cắt & thêm vào hàng đợi</button>
+            </div>
+          </div>
+
+          <!-- Ghép nhiều bài -->
+          <div class="card">
+            <h2 class="card-title">🔗 Ghép nhiều bài (Merge / Mashup)</h2>
+            <p class="card-desc">Chọn 2 bài trở lên trong danh sách để nối liên tiếp bằng FFmpeg.</p>
+            <div class="form-stack">
+              <div id="mergeTrackList" class="checklist-box"></div>
+              <div class="row-2">
+                <label class="field">
+                  <span>Crossfade (giây)</span>
+                  <input id="mergeCrossfade" class="input" type="number" min="0" max="10" step="0.5" value="1" />
+                </label>
+                <label class="field">
+                  <span>Tên bản ghép</span>
+                  <input id="mergeTitle" class="input" type="text" placeholder="vd: Mashup mới" />
+                </label>
+              </div>
+              <button id="runMergeBtn" class="btn btn-primary" type="button">Ghép bài & thêm vào hàng đợi</button>
+            </div>
+          </div>
+
+          <!-- Tách giọng / Beat -->
+          <div class="card">
+            <h2 class="card-title">🎤 Tách giọng / Tách beat (Stereo Filter)</h2>
+            <p class="card-desc">Lọc kênh trung tâm (Center-channel) bằng FFmpeg stereotools cho nhạc stereo.</p>
+            <div class="form-stack">
+              <label class="field">
+                <span>Chọn bài nguồn</span>
+                <select id="stemTrackSelect" class="input"></select>
+              </label>
+              <label class="field">
+                <span>Chế độ tách</span>
+                <select id="stemMode" class="input">
+                  <option value="karaoke">Tách Beat / Karaoke (loại vocal giữa)</option>
+                  <option value="vocal_center">Lọc Giọng Center (giữ dải vocal giữa)</option>
+                </select>
+              </label>
+              <button id="runStemBtn" class="btn btn-primary" type="button">Xử lý & thêm vào hàng đợi</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: ĐĂNG NHẬP / KẾT NỐI TÀI KHOẢN SUNO -->
+  <div id="sunoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2>Kết nối tài khoản Suno của bạn</h2>
+          <p class="card-desc">Bài hát sau khi biến âm sẽ được đẩy trực tiếp lên tài khoản Suno bạn cấu hình (chạy cục bộ trên máy bạn).</p>
+        </div>
+        <button id="closeSunoModalBtn" class="btn btn-ghost btn-icon" type="button">✕</button>
+      </div>
+
+      <div class="form-stack">
+        <label class="field">
+          <span>Phương thức kết nối</span>
+          <select id="cfgSunoMode" class="input">
+            <option value="suno_session">Tài khoản Suno của bạn (Cookie / Bearer Token)</option>
+            <option value="custom_api">Custom / 3rd-party Suno API Gateway</option>
+            <option value="local_only">Chỉ xử lý Offline (tải file tự đẩy lên suno.com)</option>
+          </select>
+        </label>
+
+        <!-- Section Suno Session -->
+        <div id="cfgSessionBox" class="cfg-box">
+          <div class="guide-box">
+            <strong>Cách đăng nhập Suno (30 giây):</strong>
+            <ol>
+              <li>Bấm <a href="https://suno.com" target="_blank" rel="noopener noreferrer">Mở suno.com ↗</a> và đăng nhập vào tài khoản Suno của bạn.</li>
+              <li>Mở DevTools (<code>F12</code>) → tab <strong>Application → Cookies → https://suno.com</strong> (hoặc <code>clerk.suno.com</code>), copy giá trị cookie <code>__client</code> (giúp tự động làm mới token) <strong>hoặc</strong> vào tab Network copy header <code>Authorization: Bearer ...</code> từ request tới <code>studio-api.prod.suno.com</code>.</li>
+            </ol>
+          </div>
+
+          <label class="field">
+            <span>Suno Clerk Cookie (<code>__client</code> hoặc chuỗi Cookie)</span>
+            <textarea id="cfgSunoCookie" class="input textarea-sm" placeholder="Dán giá trị __client cookie... (để trống nếu giữ nguyên giá trị đã lưu)"></textarea>
+          </label>
+
+          <label class="field">
+            <span>Hoặc Suno Bearer JWT Token (tuỳ chọn)</span>
+            <textarea id="cfgSunoToken" class="input textarea-sm" placeholder="Dán eyJ... (Bearer JWT)"></textarea>
+          </label>
+        </div>
+
+        <!-- Section Custom API -->
+        <div id="cfgCustomApiBox" class="cfg-box hidden">
+          <label class="field">
+            <span>API Base URL</span>
+            <input id="cfgCustomBaseUrl" class="input" type="text" placeholder="https://api.example.com" />
+          </label>
+          <label class="field">
+            <span>Upload Endpoint Path</span>
+            <input id="cfgCustomUploadPath" class="input" type="text" value="/api/uploads/audio" />
+          </label>
+          <label class="field">
+            <span>API Key (Bearer)</span>
+            <input id="cfgCustomApiKey" class="input" type="password" placeholder="Nhập API key..." />
+          </label>
+        </div>
+
+        <div id="verifyBanner" class="verify-banner hidden"></div>
+
+        <div class="modal-footer">
+          <button id="clearAuthBtn" class="btn btn-danger-ghost" type="button">Đăng xuất / Xoá token</button>
+          <div class="btn-group">
+            <button id="verifySunoBtn" class="btn btn-secondary" type="button">Kiểm tra kết nối</button>
+            <button id="saveSettingsBtn" class="btn btn-primary" type="button">Lưu cấu hình</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
