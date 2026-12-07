@@ -1,6 +1,5 @@
 const { execFile } = require('child_process');
 const { promisify } = require('util');
-const path = require('path');
 const fs = require('fs');
 const { PROCESSING_PRESETS } = require('./config');
 
@@ -38,8 +37,7 @@ async function probeAudio(filePath) {
 }
 
 /**
- * Xây dựng chuỗi filter FFmpeg từ thông số biến âm.
- * Sử dụng Rubberband để dịch cao độ (semitones) và nhịp độ (tempo) độc lập.
+ * Chuẩn hoá tham số biến âm & chống nhận diện bản quyền (anti-fingerprint)
  */
 function normalizeParams(rawParams = {}) {
   return {
@@ -50,6 +48,12 @@ function normalizeParams(rawParams = {}) {
     stereoWidth: clamp(rawParams.stereoWidth, 0.5, 2.0, 1.0),
     formantPreserve: rawParams.formantPreserve !== false,
     normalizeLoudness: Boolean(rawParams.normalizeLoudness),
+    eqShift: Boolean(rawParams.eqShift),
+    microHaasMs: clamp(rawParams.microHaasMs, 0, 30, 0),
+    microRoom: Boolean(rawParams.microRoom),
+    microVibrato: Boolean(rawParams.microVibrato),
+    leadTrimSec: clamp(rawParams.leadTrimSec, 0, 5, 0),
+    leadSilenceMs: clamp(rawParams.leadSilenceMs, 0, 5000, 0),
     bitrate: ['128k', '192k', '256k', '320k'].includes(rawParams.bitrate) ? rawParams.bitrate : '192k',
   };
 }
@@ -57,6 +61,12 @@ function normalizeParams(rawParams = {}) {
 function buildAudioFilterChain(params) {
   const filters = [];
 
+  // 1. Dịch thời gian khởi đầu nhẹ nếu cần (phá khung đối chiếu thời gian của fingerprint)
+  if (params.leadTrimSec > 0) {
+    filters.push(`atrim=start=${params.leadTrimSec.toFixed(2)},asetpts=PTS-STARTPTS`);
+  }
+
+  // 2. Dịch cao độ (semitones) & tốc độ (tempo) bằng Rubberband
   const needsPitch = Math.abs(params.pitchSemitones) > 0.001;
   const needsTempo = Math.abs(params.tempo - 1.0) > 0.0005;
 
@@ -68,6 +78,7 @@ function buildAudioFilterChain(params) {
     );
   }
 
+  // 3. Lọc dải biên tần số
   if (params.highpassHz > 0) {
     filters.push(`highpass=f=${Math.round(params.highpassHz)}`);
   }
@@ -76,10 +87,36 @@ function buildAudioFilterChain(params) {
     filters.push(`lowpass=f=${Math.round(params.lowpassHz)}`);
   }
 
+  // 4. Dịch chuyển phân bố đỉnh phổ trung âm (thay đổi thứ tự peak của AudibleMagic/ACRCloud)
+  if (params.eqShift) {
+    filters.push(
+      'equalizer=f=280:width_type=o:width=1.2:g=2.2',
+      'equalizer=f=1150:width_type=o:width=1.1:g=-2.6',
+      'equalizer=f=3400:width_type=o:width=1.2:g=2.4',
+      'equalizer=f=6800:width_type=o:width=1.1:g=-2.2'
+    );
+  }
+
+  // 5. Micro-vibrato rất chậm (khó nghe bằng tai nhưng lệch đỉnh harmonic liên tục)
+  if (params.microVibrato) {
+    filters.push('vibrato=f=0.3:d=0.012');
+  }
+
+  // 6. Không gian phòng siêu ngắn (thêm phản xạ 11ms rất nhẹ làm lệch mốc phổ)
+  if (params.microRoom) {
+    filters.push('aecho=0.88:0.9:11:0.07');
+  }
+
+  // 7. Mở rộng Stereo + Lệch pha kênh L/R (Haas) + Đệm im lặng đầu bài nếu bật
   if (Math.abs(params.stereoWidth - 1.0) > 0.01) {
-    // extrastereo mở rộng / thu hẹp không gian stereo tự nhiên
     const m = clamp(params.stereoWidth, 0.5, 2.0, 1.0);
     filters.push(`extrastereo=m=${m.toFixed(2)}:c=1`);
+  }
+
+  const delayL = Math.round(params.leadSilenceMs + params.microHaasMs);
+  const delayR = Math.round(params.leadSilenceMs);
+  if (delayL > 0 || delayR > 0) {
+    filters.push(`adelay=delays=${delayL}|${delayR}:all=1`);
   }
 
   if (params.normalizeLoudness) {
@@ -109,7 +146,7 @@ async function processAudio(inputPath, outputPath, { mode = 'balanced', customPa
     '-ac', '2',
     '-c:a', 'libmp3lame',
     '-b:a', mergedParams.bitrate,
-    '-map_metadata', '-1', // Xoá tag ID3/metadata gốc (artist/title cũ)
+    '-map_metadata', '-1',
     outputPath
   );
 
@@ -157,7 +194,6 @@ async function mergeAudios(inputPaths, outputPath, { crossfadeSec = 0, bitrate =
   const n = inputPaths.length;
   const cf = clamp(crossfadeSec, 0, 10, 0);
 
-  // Chuẩn hoá tất cả input về 44100Hz stereo trước khi ghép
   const prepFilters = inputPaths.map(
     (_, idx) => `[${idx}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[a${idx}]`
   );
@@ -191,7 +227,6 @@ async function mergeAudios(inputPaths, outputPath, { crossfadeSec = 0, bitrate =
 }
 
 async function extractStem(inputPath, outputPath, { stemMode = 'karaoke', bitrate = '192k' } = {}) {
-  // Dùng FFmpeg stereotools / pan để tách hoặc lọc giọng hát ở kênh trung tâm (center-panned)
   const filter =
     stemMode === 'vocal_center'
       ? 'stereotools=mlev=1.0:slev=0.05:mode=ms>lr,highpass=f=120,lowpass=f=9500'

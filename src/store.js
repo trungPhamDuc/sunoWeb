@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS = {
   defaultModelVersion: 'chirp-v4',
   defaultPushAction: 'upload_cover', // 'upload_only' | 'upload_cover'
   autoFallbackOnCopyright: true,
+  lastVerifiedAccount: null,
 };
 
 function readJsonSafe(filePath, fallback) {

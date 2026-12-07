@@ -114,6 +114,7 @@ function renderPresets() {
 
 function getSelectedCustomParams() {
   if (state.selectedMode !== 'custom') return null;
+  const antiFp = $('dspAntiFingerprint').checked;
   return {
     pitchSemitones: Number($('dspPitch').value),
     tempo: Number($('dspTempo').value),
@@ -123,6 +124,11 @@ function getSelectedCustomParams() {
     bitrate: $('dspBitrate').value,
     formantPreserve: $('dspFormant').checked,
     normalizeLoudness: $('dspLoudnorm').checked,
+    eqShift: antiFp,
+    microHaasMs: antiFp ? 10 : 0,
+    microRoom: antiFp,
+    leadTrimSec: antiFp ? 0.2 : 0,
+    leadSilenceMs: $('dspLeadSilence').checked ? 1200 : 0,
   };
 }
 
@@ -305,7 +311,8 @@ function renderInspector(track) {
     <div class="meta-item">Gốc: ${fmtTime(o.duration)} • ${fmtBytes(o.size)}</div>
     <div class="meta-item">Mới: ${p ? `${fmtTime(p.duration)} • ${fmtBytes(p.size)}` : 'Chưa chạy'}</div>
     <div class="meta-item">Tần số gốc: ${o.sampleRate || '?'} Hz</div>
-    <div class="meta-item">Filter: ${track.filterChain || 'Chưa áp dụng'}</div>
+    <div class="meta-item">Bitrate gốc: ${o.bitrate ? Math.round(o.bitrate / 1000) + ' kbps' : '?'}</div>
+    <div class="meta-item full">Filter: ${track.filterChain || 'Chưa áp dụng'}</div>
   `;
 
   if (hasProcessed) {
@@ -520,16 +527,20 @@ function syncSunoModalFields() {
 function updateSunoPill(settings, verifiedInfo = null) {
   const dot = $('sunoStatusDot');
   const label = $('sunoStatusLabel');
-  if (verifiedInfo?.connected) {
+  const hasCreds = Boolean(settings?.hasSunoCookie || settings?.hasSunoToken);
+  const info = verifiedInfo?.connected ? verifiedInfo : (hasCreds ? settings?.lastVerifiedAccount : null);
+
+  if (info && (verifiedInfo?.connected || hasCreds)) {
     dot.classList.add('online');
-    const cr = verifiedInfo.creditsLeft !== null && verifiedInfo.creditsLeft !== undefined
-      ? ` • ${verifiedInfo.creditsLeft} cr`
+    const cr = info.creditsLeft !== null && info.creditsLeft !== undefined
+      ? ` • ${info.creditsLeft} cr`
       : '';
-    label.textContent = verifiedInfo.username ? `Suno: ${verifiedInfo.username}${cr}` : `Suno đã kết nối${cr}`;
+    const name = info.username || info.email;
+    label.textContent = name ? `Suno: ${name}${cr}` : `Suno đã kết nối${cr}`;
     return;
   }
 
-  if (settings?.sunoMode === 'suno_session' && (settings.hasSunoCookie || settings.hasSunoToken)) {
+  if (settings?.sunoMode === 'suno_session' && hasCreds) {
     dot.classList.add('online');
     label.textContent = 'Suno: Đã lưu phiên';
   } else if (settings?.sunoMode === 'custom_api' && settings.customApiBaseUrl) {
@@ -722,9 +733,98 @@ async function bootstrap() {
     showToast('Đã tách và thêm track mới vào hàng đợi.', 'ok');
   });
 
-  // Modal bindings
-  $('openSunoModalBtn').addEventListener('click', () => $('sunoModal').classList.remove('hidden'));
-  $('closeSunoModalBtn').addEventListener('click', () => $('sunoModal').classList.add('hidden'));
+  // Modal bindings & theo dõi cửa sổ đăng nhập Suno trực tiếp
+  let loginPollTimer = null;
+  const stopLoginPoll = () => {
+    if (loginPollTimer) {
+      clearInterval(loginPollTimer);
+      loginPollTimer = null;
+    }
+  };
+
+  const pollBrowserLoginStatus = async () => {
+    try {
+      const res = await api('/api/suno/browser-login/status');
+      const statusEl = $('browserLoginStatus');
+      const cancelBtn = $('cancelBrowserLoginBtn');
+      const startBtn = $('browserLoginBtn');
+      const banner = $('verifyBanner');
+
+      if (res.status === 'waiting_for_login' || res.status === 'verifying') {
+        statusEl.classList.remove('hidden');
+        statusEl.textContent = res.message;
+        cancelBtn.classList.remove('hidden');
+        startBtn.disabled = true;
+      } else {
+        cancelBtn.classList.add('hidden');
+        startBtn.disabled = false;
+      }
+
+      if (res.status === 'connected') {
+        stopLoginPoll();
+        state.settings = res.settings || state.settings;
+        if (state.settings?.sunoCookiePreview) $('cfgSunoCookie').placeholder = `Đã lưu: ${state.settings.sunoCookiePreview}`;
+        if (state.settings?.sunoTokenPreview) $('cfgSunoToken').placeholder = `Đã lưu: ${state.settings.sunoTokenPreview}`;
+        updateSunoPill(state.settings);
+        const acc = res.account || {};
+        banner.className = 'verify-banner ok';
+        banner.textContent = `Đăng nhập Suno thành công: ${acc.username || acc.email || 'Tài khoản Suno'}${acc.creditsLeft != null ? ` (${acc.creditsLeft} credits)` : ''}!`;
+        statusEl.classList.add('hidden');
+        showToast('Đã kết nối tài khoản Suno!', 'ok');
+      } else if (res.status === 'canceled' || res.status === 'error') {
+        stopLoginPoll();
+        statusEl.classList.remove('hidden');
+        statusEl.textContent = res.message;
+      }
+    } catch {}
+  };
+
+  $('openSunoModalBtn').addEventListener('click', () => {
+    $('sunoModal').classList.remove('hidden');
+    const banner = $('verifyBanner');
+    const hasCreds = Boolean(state.settings?.hasSunoCookie || state.settings?.hasSunoToken);
+    if (hasCreds && state.settings?.lastVerifiedAccount) {
+      const acc = state.settings.lastVerifiedAccount;
+      banner.className = 'verify-banner ok';
+      banner.textContent = `Đang kết nối: ${acc.username || acc.email || 'Tài khoản Suno'}${acc.creditsLeft != null ? ` (${acc.creditsLeft} credits)` : ''}`;
+    } else if (!hasCreds && state.settings?.sunoMode === 'suno_session') {
+      banner.className = 'verify-banner err';
+      banner.textContent = 'Chưa có Cookie/Token Suno được lưu. Hãy bấm "Mở trình duyệt đăng nhập Suno".';
+    } else {
+      banner.classList.add('hidden');
+    }
+  });
+
+  $('closeSunoModalBtn').addEventListener('click', () => {
+    stopLoginPoll();
+    $('sunoModal').classList.add('hidden');
+  });
+
+  $('browserLoginBtn').addEventListener('click', async () => {
+    const statusEl = $('browserLoginStatus');
+    const banner = $('verifyBanner');
+    banner.classList.add('hidden');
+    try {
+      const res = await api('/api/suno/browser-login/start', { method: 'POST' });
+      statusEl.classList.remove('hidden');
+      statusEl.textContent = res.message;
+      $('cancelBrowserLoginBtn').classList.remove('hidden');
+      $('browserLoginBtn').disabled = true;
+      stopLoginPoll();
+      loginPollTimer = setInterval(pollBrowserLoginStatus, 1500);
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+  });
+
+  $('cancelBrowserLoginBtn').addEventListener('click', async () => {
+    stopLoginPoll();
+    await api('/api/suno/browser-login/cancel', { method: 'POST' });
+    $('cancelBrowserLoginBtn').classList.add('hidden');
+    $('browserLoginBtn').disabled = false;
+    $('browserLoginStatus').textContent = 'Đã huỷ đăng nhập trình duyệt.';
+  });
+
   $('cfgSunoMode').addEventListener('change', syncSunoModalFields);
   $('saveSettingsBtn').addEventListener('click', saveSunoSettings);
 

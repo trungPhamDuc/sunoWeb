@@ -17,9 +17,27 @@ const store = require('./src/store');
 const audioEngine = require('./src/audioEngine');
 const lyricsCipher = require('./src/lyricsCipher');
 const sunoClient = require('./src/sunoClient');
+const browserAuth = require('./src/browserAuth');
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
+
+// Chỉ cho phép CORS từ Extension cục bộ (Chrome/Edge) hoặc chính localhost
+app.use((req, res, next) => {
+  const origin = req.headers.origin || '';
+  if (
+    origin.startsWith('chrome-extension://') ||
+    origin.startsWith('edge-extension://') ||
+    origin === `http://localhost:${PORT}` ||
+    origin === `http://127.0.0.1:${PORT}`
+  ) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  return next();
+});
 
 // Cấu hình Multer upload (không giới hạn số lần / credit)
 const storage = multer.diskStorage({
@@ -68,6 +86,8 @@ function sanitizeSettingsForClient(settings) {
     defaultModelVersion: settings.defaultModelVersion || 'chirp-v4',
     defaultPushAction: settings.defaultPushAction || 'upload_cover',
     autoFallbackOnCopyright: settings.autoFallbackOnCopyright !== false,
+    lastVerifiedAccount: settings.lastVerifiedAccount || null,
+    extensionPath: path.resolve(__dirname, 'extension'),
   };
 }
 
@@ -112,20 +132,21 @@ app.post('/api/settings', (req, res) => {
   if (['suno_session', 'custom_api', 'local_only'].includes(body.sunoMode)) {
     patch.sunoMode = body.sunoMode;
   }
-  if (typeof body.sunoToken === 'string' && !body.sunoToken.includes('••••')) {
+  if (typeof body.sunoToken === 'string' && body.sunoToken.trim() && !body.sunoToken.includes('••••')) {
     patch.sunoToken = body.sunoToken.trim();
   }
-  if (typeof body.sunoCookie === 'string' && !body.sunoCookie.includes('••••')) {
+  if (typeof body.sunoCookie === 'string' && body.sunoCookie.trim() && !body.sunoCookie.includes('••••')) {
     patch.sunoCookie = body.sunoCookie.trim();
   }
   if (body.clearAuth === true) {
     patch.sunoToken = '';
     patch.sunoCookie = '';
+    patch.lastVerifiedAccount = null;
   }
   if (typeof body.customApiBaseUrl === 'string') {
     patch.customApiBaseUrl = body.customApiBaseUrl.trim();
   }
-  if (typeof body.customApiKey === 'string' && !body.customApiKey.includes('••••')) {
+  if (typeof body.customApiKey === 'string' && body.customApiKey.trim() && !body.customApiKey.includes('••••')) {
     patch.customApiKey = body.customApiKey.trim();
   }
   if (typeof body.customUploadPath === 'string') {
@@ -148,7 +169,18 @@ app.post('/api/settings', (req, res) => {
 app.post('/api/suno/verify', async (_req, res) => {
   try {
     const result = await sunoClient.verifyConnection(store.getSettings());
-    res.json({ ok: true, ...result });
+    if (result.connected) {
+      store.saveSettings({
+        lastVerifiedAccount: {
+          username: result.username || null,
+          email: result.email || null,
+          creditsLeft: result.creditsLeft ?? null,
+          plan: result.plan || null,
+          verifiedAt: new Date().toISOString(),
+        },
+      });
+    }
+    res.json({ ok: true, ...result, settings: sanitizeSettingsForClient(store.getSettings()) });
   } catch (err) {
     res.status(err.status || 500).json({
       ok: false,
@@ -157,6 +189,73 @@ app.post('/api/suno/verify', async (_req, res) => {
       details: err.details || null,
     });
   }
+});
+
+app.post('/api/suno/connect-extension', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const sunoCookie = typeof body.sunoCookie === 'string' ? body.sunoCookie.trim() : '';
+    const sunoToken = typeof body.sunoToken === 'string' ? body.sunoToken.trim() : '';
+
+    if (!sunoCookie && !sunoToken) {
+      return res.status(400).json({
+        ok: false,
+        message: 'Không nhận được phiên đăng nhập Suno từ Extension.',
+      });
+    }
+
+    const updated = store.saveSettings({
+      sunoMode: 'suno_session',
+      sunoCookie,
+      sunoToken,
+    });
+
+    const verified = await sunoClient.verifyConnection(updated);
+    store.saveSettings({
+      lastVerifiedAccount: {
+        username: verified.username || null,
+        email: verified.email || null,
+        creditsLeft: verified.creditsLeft ?? null,
+        plan: verified.plan || null,
+        verifiedAt: new Date().toISOString(),
+      },
+    });
+
+    return res.json({
+      ok: true,
+      ...verified,
+      settings: sanitizeSettingsForClient(store.getSettings()),
+    });
+  } catch (err) {
+    return res.status(err.status || 500).json({
+      ok: false,
+      code: err.code || 'EXTENSION_CONNECT_FAILED',
+      message: err.message,
+    });
+  }
+});
+
+app.post('/api/suno/browser-login/start', async (_req, res) => {
+  try {
+    const status = await browserAuth.startBrowserLogin({ store, sunoClient });
+    res.json({ ok: true, ...status });
+  } catch (err) {
+    res.status(500).json({ ok: false, message: err.message });
+  }
+});
+
+app.get('/api/suno/browser-login/status', (_req, res) => {
+  const status = browserAuth.getBrowserLoginStatus();
+  res.json({
+    ok: true,
+    ...status,
+    settings: sanitizeSettingsForClient(store.getSettings()),
+  });
+});
+
+app.post('/api/suno/browser-login/cancel', async (_req, res) => {
+  const status = await browserAuth.cancelBrowserLogin();
+  res.json({ ok: true, ...status });
 });
 
 app.get('/api/tracks', (_req, res) => {

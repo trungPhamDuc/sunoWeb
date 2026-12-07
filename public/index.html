@@ -110,6 +110,14 @@
                     <span>Giữ âm sắc giọng (Formant Preserve)</span>
                   </label>
                   <label class="toggle-inline">
+                    <input type="checkbox" id="dspAntiFingerprint" checked />
+                    <span>Phá fingerprint đa lớp (EQ Shift + Haas 10ms + Micro-Room)</span>
+                  </label>
+                  <label class="toggle-inline">
+                    <input type="checkbox" id="dspLeadSilence" />
+                    <span>Chèn 1.2s đệm im lặng đầu bài</span>
+                  </label>
+                  <label class="toggle-inline">
                     <input type="checkbox" id="dspLoudnorm" />
                     <span>Chuẩn hoá âm lượng (-14 LUFS)</span>
                   </label>
@@ -397,23 +405,32 @@
 
         <!-- Section Suno Session -->
         <div id="cfgSessionBox" class="cfg-box">
-          <div class="guide-box">
-            <strong>Cách đăng nhập Suno (30 giây):</strong>
-            <ol>
-              <li>Bấm <a href="https://suno.com" target="_blank" rel="noopener noreferrer">Mở suno.com ↗</a> và đăng nhập vào tài khoản Suno của bạn.</li>
-              <li>Mở DevTools (<code>F12</code>) → tab <strong>Application → Cookies → https://suno.com</strong> (hoặc <code>clerk.suno.com</code>), copy giá trị cookie <code>__client</code> (giúp tự động làm mới token) <strong>hoặc</strong> vào tab Network copy header <code>Authorization: Bearer ...</code> từ request tới <code>studio-api.prod.suno.com</code>.</li>
-            </ol>
+          <div class="direct-login-box">
+            <div class="direct-login-info">
+              <strong>Đăng nhập trực tiếp tài khoản Suno (Google / Email)</strong>
+              <p>Bấm nút bên dưới để mở cửa sổ Chrome/Edge tới thẳng trang đăng nhập của Suno. Sau khi bạn đăng nhập xong, ứng dụng tự nhận phiên và đóng cửa sổ — không cần cài Extension hay copy Cookie.</p>
+            </div>
+            <div class="btn-group">
+              <button id="browserLoginBtn" class="btn btn-primary" type="button">Mở trình duyệt đăng nhập Suno</button>
+              <button id="cancelBrowserLoginBtn" class="btn btn-ghost hidden" type="button">Huỷ chờ</button>
+            </div>
+            <div id="browserLoginStatus" class="hint-mono hidden"></div>
           </div>
 
-          <label class="field">
-            <span>Suno Clerk Cookie (<code>__client</code> hoặc chuỗi Cookie)</span>
-            <textarea id="cfgSunoCookie" class="input textarea-sm" placeholder="Dán giá trị __client cookie... (để trống nếu giữ nguyên giá trị đã lưu)"></textarea>
-          </label>
+          <details class="manual-details">
+            <summary>Tuỳ chọn nâng cao: Dán Cookie / Token thủ công</summary>
+            <div class="form-stack" style="margin-top: 10px;">
+              <label class="field">
+                <span>Suno Clerk Cookie (<code>__client</code> hoặc chuỗi Cookie)</span>
+                <textarea id="cfgSunoCookie" class="input textarea-sm" placeholder="Dán giá trị __client cookie... (để trống nếu giữ nguyên giá trị đã lưu)"></textarea>
+              </label>
 
-          <label class="field">
-            <span>Hoặc Suno Bearer JWT Token (tuỳ chọn)</span>
-            <textarea id="cfgSunoToken" class="input textarea-sm" placeholder="Dán eyJ... (Bearer JWT)"></textarea>
-          </label>
+              <label class="field">
+                <span>Hoặc Suno Bearer JWT Token (tuỳ chọn)</span>
+                <textarea id="cfgSunoToken" class="input textarea-sm" placeholder="Dán eyJ... (Bearer JWT)"></textarea>
+              </label>
+            </div>
+          </details>
         </div>
 
         <!-- Section Custom API -->

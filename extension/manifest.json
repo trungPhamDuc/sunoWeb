@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "SunoFlow Connector",
+  "version": "1.0.0",
+  "description": "Liên kết tài khoản Suno đang đăng nhập với SunoFlow Studio (localhost:3780) chỉ bằng 1 click.",
+  "permissions": [
+    "cookies",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://*.suno.com/*",
+    "http://localhost:3780/*",
+    "http://127.0.0.1:3780/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Kết nối SunoFlow Studio"
+  }
+}

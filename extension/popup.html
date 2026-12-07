@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>SunoFlow Connector</title>
+  <style>
+    body {
+      margin: 0;
+      width: 320px;
+      padding: 16px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0b1120;
+      color: #f1f5f9;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .sub {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-bottom: 14px;
+      line-height: 1.45;
+    }
+    .status {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      background: #162136;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      margin-bottom: 12px;
+      line-height: 1.45;
+    }
+    .status.ok {
+      border-color: rgba(16, 185, 129, 0.5);
+      background: rgba(16, 185, 129, 0.12);
+      color: #6ee7b7;
+    }
+    .status.warn {
+      border-color: rgba(245, 158, 11, 0.5);
+      background: rgba(245, 158, 11, 0.12);
+      color: #fcd34d;
+    }
+    .status.err {
+      border-color: rgba(239, 68, 68, 0.5);
+      background: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
+    }
+    .btn {
+      width: 100%;
+      border: 0;
+      border-radius: 9px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-bottom: 8px;
+    }
+    .btn-primary {
+      background: #06b6d4;
+      color: #04131c;
+    }
+    .btn-secondary {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <h1>SunoFlow Connector</h1>
+  <div class="sub">Tự động lấy phiên Suno đang đăng nhập trên trình duyệt để liên kết với SunoFlow Studio.</div>
+  <div id="statusBox" class="status">Đang kiểm tra trạng thái đăng nhập Suno...</div>
+  <button id="syncBtn" class="btn btn-primary" type="button" disabled>Liên kết ngay với SunoFlow</button>
+  <button id="openSunoBtn" class="btn btn-secondary" type="button">Mở suno.com để đăng nhập</button>
+  <button id="openAppBtn" class="btn btn-secondary" type="button">Mở SunoFlow Studio</button>
+  <script src="popup.js"></script>
+</body>
+</html>
